@@ -307,33 +307,16 @@ private fun extractYouTubeId(input: String): String? {
 
 @Composable
 private fun YouTubeEmbed(videoId: String) {
-    val appReferer = "https://${androidx.compose.ui.platform.LocalContext.current.packageName.lowercase()}"
-    val html = """
-        <!doctype html>
-        <html>
-        <head>
-          <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-          <style>
-            html, body { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
-            iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
-          </style>
-        </head>
-        <body>
-          <iframe
-            src="https://www.youtube.com/embed/$videoId?playsinline=1&rel=0&enablejsapi=1&origin=${Uri.encode(appReferer)}"
-            title="YouTube video player"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-            referrerpolicy="strict-origin-when-cross-origin"
-            allowfullscreen>
-          </iframe>
-        </body>
-        </html>
-    """.trimIndent()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // YouTube requires an HTTP Referer to identify embedded-player clients.
+    // Load the embed URL directly and attach the app identifier as a request header.
+    val appReferer = "https://${context.packageName.lowercase()}"
+    val embedUrl = "https://www.youtube.com/embed/$videoId?playsinline=1&rel=0&enablejsapi=1&origin=${Uri.encode(appReferer)}"
 
     AndroidView(
         modifier = Modifier.fillMaxWidth().height(270.dp),
-        factory = { context ->
-            WebView(context).apply {
+        factory = { viewContext ->
+            WebView(viewContext).apply {
                 setBackgroundColor(android.graphics.Color.BLACK)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
@@ -343,13 +326,19 @@ private fun YouTubeEmbed(videoId: String) {
                 webChromeClient = WebChromeClient()
                 webViewClient = android.webkit.WebViewClient()
                 tag = videoId
-                loadDataWithBaseURL(appReferer, html, "text/html", "UTF-8", null)
+                loadUrl(embedUrl, mapOf(
+                    "Referer" to appReferer,
+                    "Referrer-Policy" to "strict-origin-when-cross-origin"
+                ))
             }
         },
         update = { webView ->
             if (webView.tag != videoId) {
                 webView.tag = videoId
-                webView.loadDataWithBaseURL(appReferer, html, "text/html", "UTF-8", null)
+                webView.loadUrl(embedUrl, mapOf(
+                    "Referer" to appReferer,
+                    "Referrer-Policy" to "strict-origin-when-cross-origin"
+                ))
             }
         }
     )
