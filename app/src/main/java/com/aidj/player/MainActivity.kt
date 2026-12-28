@@ -346,13 +346,15 @@ private fun YouTubeSearchWebView(url: String, modifier: Modifier = Modifier) {
                 webChromeClient = WebChromeClient()
                 webViewClient = android.webkit.WebViewClient()
                 val appReferer = "https://${context.packageName.lowercase()}"
+                tag = url
                 loadUrl(url, mapOf("Referer" to appReferer))
             }
         },
         update = { webView ->
             if (webView.tag != url) {
                 webView.tag = url
-                webView.loadUrl(url)
+                val appReferer = "https://${webView.context.packageName.lowercase()}"
+                webView.loadUrl(url, mapOf("Referer" to appReferer))
             }
         }
     )
