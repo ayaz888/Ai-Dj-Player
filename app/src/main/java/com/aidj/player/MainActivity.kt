@@ -345,7 +345,8 @@ private fun YouTubeSearchWebView(url: String, modifier: Modifier = Modifier) {
                 settings.mediaPlaybackRequiresUserGesture = true
                 webChromeClient = WebChromeClient()
                 webViewClient = android.webkit.WebViewClient()
-                loadUrl(url)
+                val appReferer = "https://${context.packageName.lowercase()}"
+                loadUrl(url, mapOf("Referer" to appReferer))
             }
         },
         update = { webView ->
