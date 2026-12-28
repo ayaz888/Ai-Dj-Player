@@ -280,10 +280,13 @@ private fun extractYouTubeId(input: String): String? {
         val uri = Uri.parse(value)
         when {
             uri.host?.contains("youtu.be") == true -> uri.lastPathSegment
-            uri.host?.contains("youtube.com") == true ->
-                uri.getQueryParameter("v") ?: uri.pathSegments.lastOrNull()?.takeIf {
-                    it == "embed" || it == "shorts"
-                }?.let { uri.pathSegments.lastOrNull() }
+            uri.host?.contains("youtube.com") == true -> {
+                uri.getQueryParameter("v") ?: run {
+                    val parts = uri.pathSegments
+                    val marker = parts.indexOfFirst { it == "embed" || it == "shorts" }
+                    if (marker >= 0 && marker + 1 < parts.size) parts[marker + 1] else null
+                }
+            }
             else -> null
         }?.takeIf { it.length == 11 && it.all { c -> c.isLetterOrDigit() || c == '_' || c == '-' } }
     } catch (_: Exception) { null }
