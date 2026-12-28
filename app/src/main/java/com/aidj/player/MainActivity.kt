@@ -14,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -123,7 +125,7 @@ private fun DJScreen(player: ExoPlayer) {
     }
 
     Column(
-        Modifier.fillMaxSize().background(Bg).padding(18.dp),
+        Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState()).padding(18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -199,11 +201,11 @@ private fun DJScreen(player: ExoPlayer) {
             }
         }
         if (tracks.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.height(150.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text("Telefondan MP3 mahnılar əlavə et", color = Muted)
             }
         } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
                 itemsIndexed(tracks) { index, track ->
                     ListItem(
                         headlineContent = { Text(track.title, maxLines = 1) },
@@ -268,7 +270,14 @@ private fun YouTubeSection() {
             }
             Text(message, color = Muted, fontSize = 11.sp)
             searchUrl?.let { url ->
-                YouTubeSearchWebView(url = url, modifier = Modifier.fillMaxWidth().height(360.dp))
+                YouTubeSearchWebView(
+                    url = url,
+                    modifier = Modifier.fillMaxWidth().height(360.dp),
+                    onVideoSelected = { id ->
+                        videoId = id
+                        message = "Video seçildi. Rəsmi YouTube pleyerində açılır."
+                    }
+                )
             }
             videoId?.let { id -> YouTubeEmbed(videoId = id) }
             Text("Qeyd: YouTube videosu rəsmi pleyerdə görüntü ilə oynayır. YouTube qaydalarına görə videonu gizlədib yalnız fon səsi kimi işlətmək mümkün deyil.",
@@ -287,7 +296,7 @@ private fun extractYouTubeId(input: String): String? {
             uri.host?.lowercase()?.let { it == "youtube.com" || it.endsWith(".youtube.com") } == true -> {
                 uri.getQueryParameter("v") ?: run {
                     val parts = uri.pathSegments
-                    val marker = parts.indexOfFirst { it == "embed" || it == "shorts" }
+                    val marker = parts.indexOfFirst { it == "embed" || it == "shorts" || it == "live" }
                     if (marker >= 0 && marker + 1 < parts.size) parts[marker + 1] else null
                 }
             }
@@ -298,10 +307,32 @@ private fun extractYouTubeId(input: String): String? {
 
 @Composable
 private fun YouTubeEmbed(videoId: String) {
+    val appReferer = "https://\${androidx.compose.ui.platform.LocalContext.current.packageName.lowercase()}"
+    val html = """
+        <!doctype html>
+        <html>
+        <head>
+          <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+          <style>
+            html, body { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
+            iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+          </style>
+        </head>
+        <body>
+          <iframe
+            src="https://www.youtube.com/embed/$videoId?playsinline=1&rel=0&enablejsapi=1&origin=\${Uri.encode(appReferer)}"
+            title="YouTube video player"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            referrerpolicy="strict-origin-when-cross-origin"
+            allowfullscreen>
+          </iframe>
+        </body>
+        </html>
+    """.trimIndent()
+
     AndroidView(
         modifier = Modifier.fillMaxWidth().height(270.dp),
         factory = { context ->
-            val appReferer = "https://${context.packageName.lowercase()}"
             WebView(context).apply {
                 setBackgroundColor(android.graphics.Color.BLACK)
                 settings.javaScriptEnabled = true
@@ -310,31 +341,27 @@ private fun YouTubeEmbed(videoId: String) {
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 webChromeClient = WebChromeClient()
+                webViewClient = android.webkit.WebViewClient()
                 tag = videoId
-                loadUrl(
-                    "https://www.youtube.com/embed/$videoId?playsinline=1&rel=0&origin=" +
-                        Uri.encode(appReferer),
-                    mapOf("Referer" to appReferer)
-                )
+                loadDataWithBaseURL(appReferer, html, "text/html", "UTF-8", null)
             }
         },
         update = { webView ->
             if (webView.tag != videoId) {
                 webView.tag = videoId
-                val appReferer = "https://${webView.context.packageName.lowercase()}"
-                webView.loadUrl(
-                    "https://www.youtube.com/embed/$videoId?playsinline=1&rel=0&origin=" +
-                        Uri.encode(appReferer),
-                    mapOf("Referer" to appReferer)
-                )
+                webView.loadDataWithBaseURL(appReferer, html, "text/html", "UTF-8", null)
             }
         }
     )
 }
 
- 
 @Composable
-private fun YouTubeSearchWebView(url: String, modifier: Modifier = Modifier) {
+private fun YouTubeSearchWebView(
+    url: String,
+    modifier: Modifier = Modifier,
+    onVideoSelected: (String) -> Unit
+) {
+    val currentOnVideoSelected by rememberUpdatedState(onVideoSelected)
     AndroidView(
         modifier = modifier,
         factory = { context ->
@@ -344,8 +371,30 @@ private fun YouTubeSearchWebView(url: String, modifier: Modifier = Modifier) {
                 settings.domStorageEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = true
                 webChromeClient = WebChromeClient()
-                webViewClient = android.webkit.WebViewClient()
-                val appReferer = "https://${context.packageName.lowercase()}"
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView,
+                        request: android.webkit.WebResourceRequest
+                    ): Boolean {
+                        val selectedId = extractYouTubeId(request.url.toString())
+                        if (selectedId != null) {
+                            currentOnVideoSelected(selectedId)
+                            return true
+                        }
+                        return false
+                    }
+
+                    @Suppress("DEPRECATION")
+                    override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                        val selectedId = extractYouTubeId(url)
+                        if (selectedId != null) {
+                            currentOnVideoSelected(selectedId)
+                            return true
+                        }
+                        return false
+                    }
+                }
+                val appReferer = "https://\${context.packageName.lowercase()}"
                 tag = url
                 loadUrl(url, mapOf("Referer" to appReferer))
             }
@@ -353,7 +402,7 @@ private fun YouTubeSearchWebView(url: String, modifier: Modifier = Modifier) {
         update = { webView ->
             if (webView.tag != url) {
                 webView.tag = url
-                val appReferer = "https://${webView.context.packageName.lowercase()}"
+                val appReferer = "https://\${webView.context.packageName.lowercase()}"
                 webView.loadUrl(url, mapOf("Referer" to appReferer))
             }
         }
