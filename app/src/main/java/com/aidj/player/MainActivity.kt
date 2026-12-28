@@ -231,7 +231,28 @@ private fun YouTubeSection() {
     var searchUrl by remember { mutableStateOf<String?>(null) }
     var videoUrl by remember { mutableStateOf("") }
     var videoId by remember { mutableStateOf<String?>(null) }
+    var youtubeQueue by remember { mutableStateOf(listOf<String>()) }
     var message by remember { mutableStateOf("YouTube-da axtar və video linkini bura yapışdır.") }
+
+    fun addYoutubeVideo(id: String) {
+        if (videoId == null) {
+            videoId = id
+            message = "Video başladı. Növbəti mahnıları da seçə bilərsən."
+        } else if (id != videoId && id !in youtubeQueue) {
+            youtubeQueue = youtubeQueue + id
+            message = "Növbəyə əlavə edildi. Növbədə: ${youtubeQueue.size} mahnı."
+        }
+    }
+
+    fun playNextYoutubeVideo() {
+        if (youtubeQueue.isNotEmpty()) {
+            videoId = youtubeQueue.first()
+            youtubeQueue = youtubeQueue.drop(1)
+            message = "Növbəti mahnı başladılır..."
+        } else {
+            message = "Mahnı bitdi. Növbədə başqa mahnı yoxdur; axtarışdan mahnı əlavə et."
+        }
+    }
 
     Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -248,8 +269,7 @@ private fun YouTubeSection() {
                 Button(onClick = {
                     if (searchText.isNotBlank()) {
                         searchUrl = "https://www.youtube.com/results?search_query=" + Uri.encode(searchText)
-                        videoId = null
-                        message = "Axtarış nəticələri tətbiqin daxilində açılır."
+                        message = "Axtarış nəticələri açılır. İlk videonu seç, sonra başqalarını növbəyə əlavə et."
                     }
                 }, enabled = searchText.isNotBlank()) { Text("Axtar") }
             }
@@ -260,8 +280,7 @@ private fun YouTubeSection() {
             Button(onClick = {
                 val id = extractYouTubeId(videoUrl)
                 if (id != null) {
-                    videoId = id
-                    message = "Video tətbiqin daxilində açılır."
+                    addYoutubeVideo(id)
                 } else {
                     message = "Düzgün YouTube video linki daxil et."
                 }
@@ -273,13 +292,13 @@ private fun YouTubeSection() {
                 YouTubeSearchWebView(
                     url = url,
                     modifier = Modifier.fillMaxWidth().height(360.dp),
-                    onVideoSelected = { id ->
-                        videoId = id
-                        message = "Video seçildi. Rəsmi YouTube pleyerində açılır."
-                    }
+                    onVideoSelected = { id -> addYoutubeVideo(id) }
                 )
             }
-            videoId?.let { id -> YouTubeEmbed(videoId = id) }
+            videoId?.let { id -> YouTubeEmbed(videoId = id, onEnded = { playNextYoutubeVideo() }) }
+            if (youtubeQueue.isNotEmpty()) {
+                Text("Növbədə ${youtubeQueue.size} mahnı var", color = Gold, fontSize = 12.sp)
+            }
             Text("Qeyd: YouTube videosu rəsmi pleyerdə görüntü ilə oynayır. YouTube qaydalarına görə videonu gizlədib yalnız fon səsi kimi işlətmək mümkün deyil.",
                 color = Muted, fontSize = 10.sp)
         }
@@ -306,12 +325,32 @@ private fun extractYouTubeId(input: String): String? {
 }
 
 @Composable
-private fun YouTubeEmbed(videoId: String) {
+private fun YouTubeEmbed(videoId: String, onEnded: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    // YouTube requires an HTTP Referer to identify embedded-player clients.
-    // Load the embed URL directly and attach the app identifier as a request header.
-    val appReferer = "https://${context.packageName.lowercase()}"
-    val embedUrl = "https://www.youtube.com/embed/$videoId?playsinline=1&rel=0&enablejsapi=1&origin=${Uri.encode(appReferer)}"
+    val currentOnEnded by rememberUpdatedState(onEnded)
+    val appReferer = "https://www.youtube.com"
+    val html = """
+        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+        <body style="margin:0;background:#000">
+        <div id="player"></div>
+        <script>
+          var tag=document.createElement('script');
+          tag.src="https://www.youtube.com/iframe_api";
+          document.head.appendChild(tag);
+          var player;
+          function onYouTubeIframeAPIReady() {
+            player = new YT.Player('player', {
+              width:'100%', height:'270', videoId:'$videoId',
+              playerVars:{playsinline:1,rel:0,autoplay:1,enablejsapi:1},
+              events:{onStateChange:function(event) {
+                if(event.data === YT.PlayerState.ENDED) {
+                  if(window.AndroidBridge) window.AndroidBridge.onVideoEnded();
+                }
+              }}
+            });
+          }
+        </script></body></html>
+    """.trimIndent()
 
     AndroidView(
         modifier = Modifier.fillMaxWidth().height(270.dp),
@@ -320,25 +359,26 @@ private fun YouTubeEmbed(videoId: String) {
                 setBackgroundColor(android.graphics.Color.BLACK)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = true
+                settings.mediaPlaybackRequiresUserGesture = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 webChromeClient = WebChromeClient()
                 webViewClient = android.webkit.WebViewClient()
+                addJavascriptInterface(object {
+                    @android.webkit.JavascriptInterface
+                    fun onVideoEnded() {
+                        currentOnEnded()
+                    }
+                }, "AndroidBridge")
                 tag = videoId
-                loadUrl(embedUrl, mapOf(
-                    "Referer" to appReferer,
-                    "Referrer-Policy" to "strict-origin-when-cross-origin"
-                ))
+                loadDataWithBaseURL(appReferer, html, "text/html", "UTF-8", null)
             }
         },
         update = { webView ->
             if (webView.tag != videoId) {
                 webView.tag = videoId
-                webView.loadUrl(embedUrl, mapOf(
-                    "Referer" to appReferer,
-                    "Referrer-Policy" to "strict-origin-when-cross-origin"
-                ))
+                val nextHtml = html
+                webView.loadDataWithBaseURL(appReferer, nextHtml, "text/html", "UTF-8", null)
             }
         }
     )
