@@ -373,7 +373,7 @@ private fun YouTubeEmbed(videoId: String, onEnded: () -> Unit) {
           function onYouTubeIframeAPIReady() {
             player = new YT.Player('player', {
               width:'100%', height:'270', videoId:'$videoId',
-              playerVars:{playsinline:1,rel:0,autoplay:1,enablejsapi:1},
+              playerVars:{playsinline:1,rel:0,autoplay:1,enablejsapi:1,origin:'https://www.youtube.com'},
               events:{onStateChange:function(event) {
                 if(event.data === YT.PlayerState.ENDED) {
                   if(window.AndroidBridge) window.AndroidBridge.onVideoEnded();
@@ -403,14 +403,14 @@ private fun YouTubeEmbed(videoId: String, onEnded: () -> Unit) {
                     }
                 }, "AndroidBridge")
                 tag = videoId
-                loadDataWithBaseURL(appReferer, html, "text/html", "UTF-8", null)
+                loadDataWithBaseURL("https://www.youtube.com/", html, "text/html", "UTF-8", null)
             }
         },
         update = { webView ->
             if (webView.tag != videoId) {
                 webView.tag = videoId
                 val nextHtml = html
-                webView.loadDataWithBaseURL(appReferer, nextHtml, "text/html", "UTF-8", null)
+                webView.loadDataWithBaseURL("https://www.youtube.com/", nextHtml, "text/html", "UTF-8", null)
             }
         }
     )
@@ -455,7 +455,7 @@ private fun YouTubeSearchWebView(
                         return false
                     }
                 }
-                val appReferer = "https://${context.packageName.lowercase()}"
+                val appReferer = "https://www.youtube.com/"
                 tag = url
                 loadUrl(url, mapOf("Referer" to appReferer))
             }
@@ -463,7 +463,7 @@ private fun YouTubeSearchWebView(
         update = { webView ->
             if (webView.tag != url) {
                 webView.tag = url
-                val appReferer = "https://${webView.context.packageName.lowercase()}"
+                val appReferer = "https://www.youtube.com/"
                 webView.loadUrl(url, mapOf("Referer" to appReferer))
             }
         }
