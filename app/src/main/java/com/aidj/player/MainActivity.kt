@@ -307,7 +307,7 @@ private fun extractYouTubeId(input: String): String? {
 
 @Composable
 private fun YouTubeEmbed(videoId: String) {
-    val appReferer = "https://\${androidx.compose.ui.platform.LocalContext.current.packageName.lowercase()}"
+    val appReferer = "https://${androidx.compose.ui.platform.LocalContext.current.packageName.lowercase()}"
     val html = """
         <!doctype html>
         <html>
@@ -320,7 +320,7 @@ private fun YouTubeEmbed(videoId: String) {
         </head>
         <body>
           <iframe
-            src="https://www.youtube.com/embed/$videoId?playsinline=1&rel=0&enablejsapi=1&origin=\${Uri.encode(appReferer)}"
+            src="https://www.youtube.com/embed/$videoId?playsinline=1&rel=0&enablejsapi=1&origin=${Uri.encode(appReferer)}"
             title="YouTube video player"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             referrerpolicy="strict-origin-when-cross-origin"
@@ -394,7 +394,7 @@ private fun YouTubeSearchWebView(
                         return false
                     }
                 }
-                val appReferer = "https://\${context.packageName.lowercase()}"
+                val appReferer = "https://${context.packageName.lowercase()}"
                 tag = url
                 loadUrl(url, mapOf("Referer" to appReferer))
             }
@@ -402,7 +402,7 @@ private fun YouTubeSearchWebView(
         update = { webView ->
             if (webView.tag != url) {
                 webView.tag = url
-                val appReferer = "https://\${webView.context.packageName.lowercase()}"
+                val appReferer = "https://${webView.context.packageName.lowercase()}"
                 webView.loadUrl(url, mapOf("Referer" to appReferer))
             }
         }
