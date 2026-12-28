@@ -23,6 +23,6 @@ Playback uses YouTube's official embedded player. Availability depends on the vi
 ## Build
 Open this repository in Android Studio (Hedgehog or newer), allow Gradle sync, then run the `app` configuration on an Android device (min SDK 23).
 
-A GitHub Actions workflow builds a debug APK on pushes to `main` and `fix/**`, and on pull requests to `main`. Download the generated `AI-DJ-Player-debug-apk` artifact from the Actions run.
+A GitHub Actions workflow at `.github/workflows/android.yml` builds a debug APK on pushes to `main` and `fix/**`, and on pull requests to `main`. Download the generated `AI-DJ-Player-debug-apk` artifact from the Actions run.
 
 The YouTube embed flow still needs a real-device playback test. Some videos may refuse embedding even when the app code is working.
