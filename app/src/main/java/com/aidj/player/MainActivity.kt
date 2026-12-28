@@ -1,5 +1,6 @@
 package com.aidj.player
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -88,7 +89,11 @@ private fun DJScreen(
     ) { uris ->
         if (uris.isNotEmpty()) {
             val added = uris.map { uri ->
-                try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+                try {
+                    contentResolver.takePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: Exception) {}
                 Track(uri, uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "Audio track")
             }
             tracks = (tracks + added).distinctBy { it.uri }
