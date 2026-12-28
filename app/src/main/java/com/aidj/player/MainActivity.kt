@@ -3,6 +3,8 @@ package com.aidj.player
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.webkit.WebChromeClient
+import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -168,6 +171,8 @@ private fun DJScreen(player: ExoPlayer) {
             }
         }
         Spacer(Modifier.height(14.dp))
+        YouTubeSection()
+        Spacer(Modifier.height(14.dp))
         Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp)) {
                 Text("BEAT MIXER", color = Gold, fontWeight = FontWeight.Bold)
@@ -216,4 +221,94 @@ private fun DJScreen(player: ExoPlayer) {
         Text("BPM uyğunlaşdırma, AI mahnı tövsiyəsi və beat-aware miks növbəti inkişaf mərhələsidir.",
             color = Muted, fontSize = 9.sp)
     }
+}
+
+@Composable
+private fun YouTubeSection() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var searchText by remember { mutableStateOf("") }
+    var videoUrl by remember { mutableStateOf("") }
+    var videoId by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf("YouTube-da axtar və video linkini bura yapışdır.") }
+
+    Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.PlayCircle, null, tint = Gold)
+                Spacer(Modifier.width(8.dp))
+                Text("YOUTUBE", color = Gold, fontWeight = FontWeight.Bold)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(value = searchText, onValueChange = { searchText = it },
+                    modifier = Modifier.weight(1f), singleLine = true,
+                    label = { Text("Mahnı / ifaçı axtar") })
+                Spacer(Modifier.width(6.dp))
+                Button(onClick = {
+                    if (searchText.isNotBlank()) {
+                        val url = "https://www.youtube.com/results?search_query=" + Uri.encode(searchText)
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+                }, enabled = searchText.isNotBlank()) { Text("Axtar") }
+            }
+            OutlinedTextField(value = videoUrl, onValueChange = { videoUrl = it },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("YouTube video linki") },
+                placeholder = { Text("https://www.youtube.com/watch?v=...") })
+            Button(onClick = {
+                val id = extractYouTubeId(videoUrl)
+                if (id != null) {
+                    videoId = id
+                    message = "Video tətbiqin daxilində açılır."
+                } else {
+                    message = "Düzgün YouTube video linki daxil et."
+                }
+            }, modifier = Modifier.fillMaxWidth(), enabled = videoUrl.isNotBlank()) {
+                Text("VİDEONU TƏTBİQ DAXİLİNDƏ AÇ")
+            }
+            Text(message, color = Muted, fontSize = 11.sp)
+            videoId?.let { id -> YouTubeEmbed(videoId = id) }
+            Text("Qeyd: YouTube videosu rəsmi pleyerdə görüntü ilə oynayır. YouTube qaydalarına görə videonu gizlədib yalnız fon səsi kimi işlətmək mümkün deyil.",
+                color = Muted, fontSize = 10.sp)
+        }
+    }
+}
+
+private fun extractYouTubeId(input: String): String? {
+    val value = input.trim()
+    if (value.length == 11 && value.all { it.isLetterOrDigit() || it == '_' || it == '-' }) return value
+    return try {
+        val uri = Uri.parse(value)
+        when {
+            uri.host?.contains("youtu.be") == true -> uri.lastPathSegment
+            uri.host?.contains("youtube.com") == true ->
+                uri.getQueryParameter("v") ?: uri.pathSegments.lastOrNull()?.takeIf {
+                    it == "embed" || it == "shorts"
+                }?.let { uri.pathSegments.lastOrNull() }
+            else -> null
+        }?.takeIf { it.length == 11 && it.all { c -> c.isLetterOrDigit() || c == '_' || c == '-' } }
+    } catch (_: Exception) { null }
+}
+
+@Composable
+private fun YouTubeEmbed(videoId: String) {
+    AndroidView(
+        modifier = Modifier.fillMaxWidth().height(230.dp),
+        factory = { context ->
+            WebView(context).apply {
+                setBackgroundColor(android.graphics.Color.BLACK)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = true
+                webChromeClient = WebChromeClient()
+                tag = videoId
+                loadUrl("https://www.youtube.com/embed/$videoId?playsinline=1&rel=0")
+            }
+        },
+        update = { webView ->
+            if (webView.tag != videoId) {
+                webView.tag = videoId
+                webView.loadUrl("https://www.youtube.com/embed/$videoId?playsinline=1&rel=0")
+            }
+        }
+    )
 }
