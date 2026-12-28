@@ -31,13 +31,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.launch
 
 private val Bg = Color(0xFF080808)
 private val Panel = Color(0xFF171717)
 private val Gold = Color(0xFFFFC857)
 private val Muted = Color(0xFFAAAAAA)
 
-data class Track(val uri: Uri, val title: String)
+data class Track(val uri: Uri, val title: String, val bpm: Int? = null)
 
 class MainActivity : ComponentActivity() {
     private var player: ExoPlayer? = null
@@ -71,14 +72,35 @@ private fun DJScreen(player: ExoPlayer) {
     var autoDj by remember { mutableStateOf(true) }
     var beat by remember { mutableStateOf("Deep Bass") }
     var beatLevel by remember { mutableFloatStateOf(0.35f) }
+    var analyzing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun tempoOrder(items: List<Track>, start: Int): List<Track> {
+        if (items.isEmpty()) return items
+        val remaining = items.toMutableList()
+        val first = remaining.removeAt(start.coerceIn(0, remaining.lastIndex))
+        val ordered = mutableListOf(first)
+        var bpm = first.bpm
+        while (remaining.isNotEmpty()) {
+            val next = if (bpm == null) remaining.firstOrNull { it.bpm != null } ?: remaining.first()
+            else remaining.filter { it.bpm != null }.minByOrNull { kotlin.math.abs((it.bpm ?: bpm) - bpm) } ?: remaining.first()
+            ordered.add(next)
+            remaining.remove(next)
+            if (next.bpm != null) bpm = next.bpm
+        }
+        return ordered
+    }
 
     fun loadAndPlay(items: List<Track>, start: Int) {
         if (items.isEmpty()) return
         val safeIndex = start.coerceIn(0, items.lastIndex)
-        player.setMediaItems(items.map { MediaItem.fromUri(it.uri) }, safeIndex, 0L)
+        val ordered = if (autoDj) tempoOrder(items, safeIndex) else items
+        tracks = ordered
+        player.repeatMode = Player.REPEAT_MODE_OFF
+        player.setMediaItems(ordered.map { MediaItem.fromUri(it.uri) }, 0, 0L)
         player.prepare()
         player.play()
-        current = safeIndex
+        current = 0
         playing = true
     }
 
@@ -96,9 +118,7 @@ private fun DJScreen(player: ExoPlayer) {
         onDispose { player.removeListener(listener) }
     }
 
-    LaunchedEffect(autoDj) {
-        player.repeatMode = if (autoDj) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
-    }
+    LaunchedEffect(autoDj) { player.repeatMode = Player.REPEAT_MODE_OFF }
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -119,8 +139,16 @@ private fun DJScreen(player: ExoPlayer) {
                 }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Audio track"
                 Track(uri, title)
             }
-            tracks = (tracks + added).distinctBy { it.uri }
-            loadAndPlay(tracks, if (tracks.size == added.size) 0 else current)
+            scope.launch {
+                analyzing = true
+                val merged = (tracks + added).distinctBy { it.uri }
+                val analyzed = merged.map { track ->
+                    if (track.bpm != null) track else track.copy(bpm = AudioBpmAnalyzer.analyze(context, track.uri))
+                }
+                tracks = analyzed
+                analyzing = false
+                loadAndPlay(analyzed, if (analyzed.size == added.size) 0 else current)
+            }
         }
     }
 
@@ -162,7 +190,7 @@ private fun DJScreen(player: ExoPlayer) {
                         enabled = tracks.isNotEmpty()) { Icon(Icons.Default.SkipNext, null) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Auto DJ – playlisti təkrarla", color = Color.White, fontSize = 13.sp)
+                    Text("Auto DJ – BPM və ritmə görə ardıcıllıq", color = Color.White, fontSize = 13.sp)
                     Spacer(Modifier.weight(1f))
                     Switch(checked = autoDj, onCheckedChange = { autoDj = it })
                 }
@@ -185,9 +213,9 @@ private fun DJScreen(player: ExoPlayer) {
                             label = { Text(name, fontSize = 10.sp) })
                     }
                 }
-                Text("Ritm səviyyəsi • $beatLevel", color = Muted, fontSize = 11.sp)
+                Text("Miks səviyyəsi • ${(beatLevel * 100).toInt()}%", color = Muted, fontSize = 11.sp)
                 Slider(value = beatLevel, onValueChange = { beatLevel = it })
-                Text("Bu panel hazırda vizual prototipdir; əlavə audio ritm hələ qoşulmayıb.",
+                Text("BPM analizi cihazda aparılır. Bu sürgü yalnız interfeys parametridir.",
                     color = Muted, fontSize = 10.sp)
             }
         }
@@ -200,6 +228,10 @@ private fun DJScreen(player: ExoPlayer) {
                 Text(" MP3 əlavə et")
             }
         }
+        if (analyzing) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("Mahnılar analiz edilir, BPM hesablanır…", color = Gold, fontSize = 12.sp)
+        }
         if (tracks.isEmpty()) {
             Box(Modifier.height(150.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text("Telefondan MP3 mahnılar əlavə et", color = Muted)
@@ -209,7 +241,7 @@ private fun DJScreen(player: ExoPlayer) {
                 itemsIndexed(tracks) { index, track ->
                     ListItem(
                         headlineContent = { Text(track.title, maxLines = 1) },
-                        supportingContent = { Text(if (index == current) "Hazırda səslənir" else "Playlist") },
+                        supportingContent = { Text(listOfNotNull(if (index == current) "Hazırda səslənir" else "Playlist", track.bpm?.let { "${it} BPM" } ?: "BPM tapılmadı").joinToString(" • ")) },
                         leadingContent = {
                             Icon(Icons.Default.MusicNote, null, tint = if (index == current) Gold else Muted)
                         },
@@ -220,7 +252,7 @@ private fun DJScreen(player: ExoPlayer) {
                 }
             }
         }
-        Text("BPM uyğunlaşdırma, AI mahnı tövsiyəsi və beat-aware miks növbəti inkişaf mərhələsidir.",
+        Text("Auto DJ mahnıları analiz edir və BPM yaxınlığına görə ardıcıllıq qurur. Bu, tam beatmatching deyil.",
             color = Muted, fontSize = 9.sp)
     }
 }
