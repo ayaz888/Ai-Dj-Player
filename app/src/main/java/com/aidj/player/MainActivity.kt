@@ -225,8 +225,8 @@ private fun DJScreen(player: ExoPlayer) {
 
 @Composable
 private fun YouTubeSection() {
-    val context = androidx.compose.ui.platform.LocalContext.current
     var searchText by remember { mutableStateOf("") }
+    var searchUrl by remember { mutableStateOf<String?>(null) }
     var videoUrl by remember { mutableStateOf("") }
     var videoId by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf("YouTube-da axtar və video linkini bura yapışdır.") }
@@ -245,8 +245,9 @@ private fun YouTubeSection() {
                 Spacer(Modifier.width(6.dp))
                 Button(onClick = {
                     if (searchText.isNotBlank()) {
-                        val url = "https://www.youtube.com/results?search_query=" + Uri.encode(searchText)
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        searchUrl = "https://www.youtube.com/results?search_query=" + Uri.encode(searchText)
+                        videoId = null
+                        message = "Axtarış nəticələri tətbiqin daxilində açılır."
                     }
                 }, enabled = searchText.isNotBlank()) { Text("Axtar") }
             }
@@ -266,6 +267,9 @@ private fun YouTubeSection() {
                 Text("VİDEONU TƏTBİQ DAXİLİNDƏ AÇ")
             }
             Text(message, color = Muted, fontSize = 11.sp)
+            searchUrl?.let { url ->
+                YouTubeSearchWebView(url = url, modifier = Modifier.fillMaxWidth().height(360.dp))
+            }
             videoId?.let { id -> YouTubeEmbed(videoId = id) }
             Text("Qeyd: YouTube videosu rəsmi pleyerdə görüntü ilə oynayır. YouTube qaydalarına görə videonu gizlədib yalnız fon səsi kimi işlətmək mümkün deyil.",
                 color = Muted, fontSize = 10.sp)
@@ -279,8 +283,8 @@ private fun extractYouTubeId(input: String): String? {
     return try {
         val uri = Uri.parse(value)
         when {
-            uri.host?.contains("youtu.be") == true -> uri.lastPathSegment
-            uri.host?.contains("youtube.com") == true -> {
+            uri.host?.lowercase()?.endsWith("youtu.be") == true -> uri.lastPathSegment
+            uri.host?.lowercase()?.let { it == "youtube.com" || it.endsWith(".youtube.com") } == true -> {
                 uri.getQueryParameter("v") ?: run {
                     val parts = uri.pathSegments
                     val marker = parts.indexOfFirst { it == "embed" || it == "shorts" }
@@ -311,6 +315,31 @@ private fun YouTubeEmbed(videoId: String) {
             if (webView.tag != videoId) {
                 webView.tag = videoId
                 webView.loadUrl("https://www.youtube.com/embed/$videoId?playsinline=1&rel=0")
+            }
+        }
+    )
+}
+
+ 
+@Composable
+private fun YouTubeSearchWebView(url: String, modifier: Modifier = Modifier) {
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            WebView(context).apply {
+                setBackgroundColor(android.graphics.Color.BLACK)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = true
+                webChromeClient = WebChromeClient()
+                webViewClient = android.webkit.WebViewClient()
+                loadUrl(url)
+            }
+        },
+        update = { webView ->
+            if (webView.tag != url) {
+                webView.tag = url
+                webView.loadUrl(url)
             }
         }
     )
