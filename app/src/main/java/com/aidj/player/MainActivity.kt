@@ -269,7 +269,6 @@ private fun YouTubeSection() {
                 Text("VİDEONU TƏTBİQ DAXİLİNDƏ AÇ")
             }
             Text(message, color = Muted, fontSize = 11.sp)
-            videoId?.let { id -> YouTubeEmbed(videoId = id) }
             searchUrl?.let { url ->
                 YouTubeSearchWebView(
                     url = url,
@@ -280,6 +279,7 @@ private fun YouTubeSection() {
                     }
                 )
             }
+            videoId?.let { id -> YouTubeEmbed(videoId = id) }
             Text("Qeyd: YouTube videosu rəsmi pleyerdə görüntü ilə oynayır. YouTube qaydalarına görə videonu gizlədib yalnız fon səsi kimi işlətmək mümkün deyil.",
                 color = Muted, fontSize = 10.sp)
         }
