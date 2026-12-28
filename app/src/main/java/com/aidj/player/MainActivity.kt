@@ -299,22 +299,34 @@ private fun extractYouTubeId(input: String): String? {
 @Composable
 private fun YouTubeEmbed(videoId: String) {
     AndroidView(
-        modifier = Modifier.fillMaxWidth().height(230.dp),
+        modifier = Modifier.fillMaxWidth().height(270.dp),
         factory = { context ->
+            val appReferer = "https://${context.packageName.lowercase()}"
             WebView(context).apply {
                 setBackgroundColor(android.graphics.Color.BLACK)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
                 webChromeClient = WebChromeClient()
                 tag = videoId
-                loadUrl("https://www.youtube.com/embed/$videoId?playsinline=1&rel=0")
+                loadUrl(
+                    "https://www.youtube.com/embed/$videoId?playsinline=1&rel=0&origin=" +
+                        Uri.encode(appReferer),
+                    mapOf("Referer" to appReferer)
+                )
             }
         },
         update = { webView ->
             if (webView.tag != videoId) {
                 webView.tag = videoId
-                webView.loadUrl("https://www.youtube.com/embed/$videoId?playsinline=1&rel=0")
+                val appReferer = "https://${webView.context.packageName.lowercase()}"
+                webView.loadUrl(
+                    "https://www.youtube.com/embed/$videoId?playsinline=1&rel=0&origin=" +
+                        Uri.encode(appReferer),
+                    mapOf("Referer" to appReferer)
+                )
             }
         }
     )
