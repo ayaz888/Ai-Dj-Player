@@ -4,10 +4,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 
 private val Bg = Color(0xFF080808)
@@ -41,24 +43,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 background = Bg, surface = Panel, primary = Gold,
-                onPrimary = Color.Black, onBackground = Color.White,
-                onSurface = Color.White
+                onPrimary = Color.Black, onBackground = Color.White, onSurface = Color.White
             )) {
-                DJScreen(
-                    onPlayTrack = { tracks, index ->
-                        val p = player ?: return@DJScreen
-                        p.setMediaItems(tracks.map { MediaItem.fromUri(it.uri) }, index, 0L)
-                        p.prepare()
-                        p.play()
-                    },
-                    onToggle = { update ->
-                        val exo = player ?: return@DJScreen
-                        if (exo.isPlaying) exo.pause() else exo.play()
-                        update(exo.isPlaying)
-                    },
-                    onNext = { player?.seekToNextMediaItem(); player?.play() },
-                    onPrevious = { player?.seekToPreviousMediaItem(); player?.play() }
-                )
+                DJScreen(player = requireNotNull(player))
             }
         }
     }
@@ -71,18 +58,42 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun DJScreen(
-    onPlayTrack: (List<Track>, Int) -> Unit,
-    onToggle: ((Boolean) -> Unit) -> Unit,
-    onNext: () -> Unit,
-    onPrevious: () -> Unit
-) {
+private fun DJScreen(player: ExoPlayer) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var tracks by remember { mutableStateOf(listOf<Track>()) }
-    var playing by remember { mutableStateOf(false) }
     var current by remember { mutableIntStateOf(0) }
+    var playing by remember { mutableStateOf(false) }
     var autoDj by remember { mutableStateOf(true) }
     var beat by remember { mutableStateOf("Deep Bass") }
     var beatLevel by remember { mutableFloatStateOf(0.35f) }
+
+    fun loadAndPlay(items: List<Track>, start: Int) {
+        if (items.isEmpty()) return
+        val safeIndex = start.coerceIn(0, items.lastIndex)
+        player.setMediaItems(items.map { MediaItem.fromUri(it.uri) }, safeIndex, 0L)
+        player.prepare()
+        player.play()
+        current = safeIndex
+        playing = true
+    }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                current = player.currentMediaItemIndex.coerceAtLeast(0)
+                playing = player.isPlaying
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+
+    LaunchedEffect(autoDj) {
+        player.repeatMode = if (autoDj) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+    }
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
@@ -90,18 +101,21 @@ private fun DJScreen(
         if (uris.isNotEmpty()) {
             val added = uris.map { uri ->
                 try {
-                    contentResolver.takePersistableUriPermission(
+                    context.contentResolver.takePersistableUriPermission(
                         uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
-                } catch (_: Exception) {}
-                Track(uri, uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "Audio track")
+                } catch (_: Exception) { }
+                val title = runCatching {
+                    context.contentResolver.query(
+                        uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
+                }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Audio track"
+                Track(uri, title)
             }
             tracks = (tracks + added).distinctBy { it.uri }
-            if (tracks.isNotEmpty()) {
-                current = 0
-                onPlayTrack(tracks, 0)
-                playing = true
-            }
+            loadAndPlay(tracks, if (tracks.size == added.size) 0 else current)
         }
     }
 
@@ -116,62 +130,61 @@ private fun DJScreen(
             Spacer(Modifier.weight(1f))
             Text("BETA", color = Muted, fontSize = 11.sp)
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(18.dp))
         Surface(color = Panel, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("AUTO DJ", color = Gold, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                Spacer(Modifier.height(12.dp))
-                Icon(Icons.Default.Album, null, tint = Gold, modifier = Modifier.size(76.dp))
-                Text(
-                    tracks.getOrNull(current)?.title ?: "İlk mahnını əlavə et",
-                    fontSize = 17.sp, fontWeight = FontWeight.SemiBold
-                )
+                Spacer(Modifier.height(10.dp))
+                Icon(Icons.Default.Album, null, tint = Gold, modifier = Modifier.size(68.dp))
+                Text(tracks.getOrNull(current)?.title ?: "İlk mahnını əlavə et",
+                    fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text(if (playing) "Səslənir" else "Hazırdır", color = Muted, fontSize = 12.sp)
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, null) }
-                    FilledIconButton(
-                        onClick = { onToggle { playing = it } },
-                        modifier = Modifier.size(62.dp)
-                    ) {
+                    IconButton(onClick = { player.seekToPreviousMediaItem(); player.play() },
+                        enabled = tracks.isNotEmpty()) { Icon(Icons.Default.SkipPrevious, null) }
+                    FilledIconButton(onClick = {
+                        if (player.isPlaying) player.pause()
+                        else if (tracks.isNotEmpty()) {
+                            if (player.mediaItemCount == 0) loadAndPlay(tracks, current)
+                            else player.play()
+                        }
+                    }, modifier = Modifier.size(58.dp)) {
                         Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, null,
-                            modifier = Modifier.size(34.dp))
+                            modifier = Modifier.size(32.dp))
                     }
-                    IconButton(onClick = {
-                        if (tracks.isNotEmpty()) current = (current + 1) % tracks.size
-                        onNext()
-                    }) { Icon(Icons.Default.SkipNext, null) }
+                    IconButton(onClick = { player.seekToNextMediaItem(); player.play() },
+                        enabled = tracks.isNotEmpty()) { Icon(Icons.Default.SkipNext, null) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Auto DJ", color = Color.White)
+                    Text("Auto DJ – playlisti təkrarla", color = Color.White, fontSize = 13.sp)
                     Spacer(Modifier.weight(1f))
                     Switch(checked = autoDj, onCheckedChange = { autoDj = it })
                 }
-                Text(
-                    "Auto DJ aktiv olduqda növbəti mahnı siyahıdan davam edir.",
-                    color = Muted, fontSize = 11.sp
-                )
+                Button(onClick = { player.seekToNextMediaItem(); player.play() },
+                    enabled = tracks.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                    Text("ATLA  /  NÖVBƏTİ MAHNI")
+                }
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
         Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(15.dp)) {
+            Column(Modifier.padding(14.dp)) {
                 Text("BEAT MIXER", color = Gold, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Spacer(Modifier.height(7.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     listOf("Deep Bass", "Drum", "Club", "House").forEach { name ->
                         FilterChip(selected = beat == name, onClick = { beat = name },
                             label = { Text(name, fontSize = 10.sp) })
                     }
                 }
-                Text("Ritm səviyyəsi", color = Muted, fontSize = 12.sp)
+                Text("Ritm səviyyəsi • $beatLevel", color = Muted, fontSize = 11.sp)
                 Slider(value = beatLevel, onValueChange = { beatLevel = it })
-                Text("Effekt seçimi: $beat", color = Muted, fontSize = 11.sp)
-                Text("İlkin paneldir; real audio ritm qatı növbəti mərhələdə qoşulacaq.",
+                Text("Bu panel hazırda vizual prototipdir; əlavə audio ritm hələ qoşulmayıb.",
                     color = Muted, fontSize = 10.sp)
             }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("MƏNİM PLAYLIST-İM", color = Gold, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
@@ -180,7 +193,6 @@ private fun DJScreen(
                 Text(" MP3 əlavə et")
             }
         }
-        Spacer(Modifier.height(6.dp))
         if (tracks.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text("Telefondan MP3 mahnılar əlavə et", color = Muted)
@@ -190,17 +202,18 @@ private fun DJScreen(
                 itemsIndexed(tracks) { index, track ->
                     ListItem(
                         headlineContent = { Text(track.title, maxLines = 1) },
-                        supportingContent = { Text(if (index == current) "Hazırda seçilib" else "Playlist") },
+                        supportingContent = { Text(if (index == current) "Hazırda səslənir" else "Playlist") },
                         leadingContent = {
-                            Icon(Icons.Default.MusicNote, null,
-                                tint = if (index == current) Gold else Muted)
+                            Icon(Icons.Default.MusicNote, null, tint = if (index == current) Gold else Muted)
                         },
-                        modifier = Modifier.background(if (index == current) Panel else Bg)
+                        modifier = Modifier.clickable {
+                            loadAndPlay(tracks, index)
+                        }.background(if (index == current) Panel else Bg)
                     )
                 }
             }
         }
-        Text("İlkin prototip • AI seçim və YouTube inteqrasiyası sonrakı mərhələdədir",
+        Text("BPM uyğunlaşdırma, AI mahnı tövsiyəsi və beat-aware miks növbəti inkişaf mərhələsidir.",
             color = Muted, fontSize = 9.sp)
     }
 }
